@@ -10,25 +10,44 @@ import {
   UtensilsCrossed,
   ClipboardList,
 } from "lucide-react";
+
 import "./style.css";
 
-const API = " https://cravecart-rrm2.onrender.com/api";
+// BACKEND API
+const API = "https://cravecart-rrm2.onrender.com/api";
+
+// FRONTEND URL
 const FRONTEND_URL = window.location.origin;
 
-const DEFAULT_IMAGE = `${FRONTEND_URL}/images/food-placeholder.jpg`;
+// DEFAULT FOOD IMAGE
+const DEFAULT_IMAGE = "/images/food-placeholder.jpg";
 
+// GET CORRECT IMAGE URL
 const getImageUrl = (image) => {
-  if (!image) return DEFAULT_IMAGE;
-
-  if (image.startsWith("http://") || image.startsWith("https://")) {
-    return image;
+  if (!image || typeof image !== "string") {
+    return DEFAULT_IMAGE;
   }
 
-  return `${FRONTEND_URL}/${image.replace(/^\/+/, "")}`;
+  const path = image.trim();
+
+  if (!path) {
+    return DEFAULT_IMAGE;
+  }
+
+  if (
+    path.startsWith("https://") ||
+    path.startsWith("http://")
+  ) {
+    return path;
+  }
+
+  return `${FRONTEND_URL}/${path.replace(/^\/+/, "")}`;
 };
-const money = (n) => `₹${Number(n).toFixed(0)}`;
 
+// FORMAT PRICE
+const money = (n) => `₹${Number(n || 0).toFixed(0)}`;
 
+// EMPTY FOOD FORM
 const blank = {
   name: "",
   category: "",
@@ -38,6 +57,7 @@ const blank = {
 };
 
 export default function App() {
+  // STATES
   const [menu, setMenu] = useState([]);
   const [orders, setOrders] = useState([]);
   const [cart, setCart] = useState([]);
@@ -60,6 +80,7 @@ export default function App() {
 
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // API REQUEST FUNCTION
   async function request(path, options = {}) {
@@ -74,7 +95,9 @@ export default function App() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.message || "Request failed");
+      throw new Error(
+        data.message || `Request failed: ${response.status}`
+      );
     }
 
     return data;
@@ -82,13 +105,23 @@ export default function App() {
 
   // LOAD MENU AND ORDERS
   async function loadData() {
-    try {
-      const [m, o] = await Promise.all([request("/menu"), request("/orders")]);
+    setLoading(true);
+    setLoadError("");
 
-      setMenu(m);
-      setOrders(o);
+    try {
+      const [menuData, orderData] = await Promise.all([
+        request("/menu"),
+        request("/orders"),
+      ]);
+
+      setMenu(Array.isArray(menuData) ? menuData : []);
+      setOrders(Array.isArray(orderData) ? orderData : []);
     } catch (error) {
-      setMessage(`${error.message}. Make sure backend is running.`);
+      console.error("Error loading data:", error);
+
+      setLoadError(
+        `Unable to load food items: ${error.message}`
+      );
     } finally {
       setLoading(false);
     }
@@ -99,27 +132,41 @@ export default function App() {
   }, []);
 
   // CATEGORY FILTER
-  const categories = ["All", ...new Set(menu.map((item) => item.category))];
+  const categories = [
+    "All",
+    ...new Set(menu.map((item) => item.category).filter(Boolean)),
+  ];
 
   // SEARCH AND FILTER
   const visible = useMemo(() => {
     return menu.filter(
       (item) =>
-        item.available &&
-        item.name.toLowerCase().includes(search.toLowerCase()) &&
-        (category === "All" || item.category === category),
+        item.available !== false &&
+        String(item.name || "")
+          .toLowerCase()
+          .includes(search.toLowerCase()) &&
+        (category === "All" || item.category === category)
     );
   }, [menu, search, category]);
 
   // CART CALCULATIONS
-  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const cartCount = cart.reduce(
+    (sum, item) => sum + item.quantity,
+    0
+  );
 
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const total = cart.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
 
-  // MESSAGE
+  // NOTIFICATION
   function notify(text) {
     setMessage(text);
-    setTimeout(() => setMessage(""), 3500);
+
+    setTimeout(() => {
+      setMessage("");
+    }, 3500);
   }
 
   // IMAGE FALLBACK
@@ -134,49 +181,63 @@ export default function App() {
       old.some((item) => item.id === food.id)
         ? old.map((item) =>
             item.id === food.id
-              ? { ...item, quantity: item.quantity + 1 }
-              : item,
+              ? {
+                  ...item,
+                  quantity: item.quantity + 1,
+                }
+              : item
           )
-        : [...old, { ...food, quantity: 1 }],
+        : [
+            ...old,
+            {
+              ...food,
+              quantity: 1,
+            },
+          ]
     );
 
     notify(`${food.name} added to cart`);
   }
 
-  // CHANGE QUANTITY
+  // CHANGE CART QUANTITY
   function changeQty(id, delta) {
     setCart((old) =>
       old
         .map((item) =>
-          item.id === id ? { ...item, quantity: item.quantity + delta } : item,
+          item.id === id
+            ? {
+                ...item,
+                quantity: item.quantity + delta,
+              }
+            : item
         )
-        .filter((item) => item.quantity > 0),
+        .filter((item) => item.quantity > 0)
     );
   }
 
-  // OPEN ADD FORM
+  // OPEN ADD FOOD FORM
   function openAdd() {
     setEditing(null);
     setForm(blank);
     setShowForm(true);
   }
 
-  // OPEN EDIT FORM
+  // OPEN EDIT FOOD FORM
   function openEdit(item) {
     setEditing(item.id);
 
     setForm({
-      name: item.name,
-      category: item.category,
-      price: String(item.price),
-      description: item.description,
+      name: item.name || "",
+      category: item.category || "",
+      price: String(item.price || ""),
+      description: item.description || "",
       image: item.image || DEFAULT_IMAGE,
     });
 
     setShowForm(true);
   }
 
-  // CREATE AND UPDATE FOOD
+  // CREATE OR UPDATE FOOD
   async function saveFood(e) {
     e.preventDefault();
 
@@ -186,7 +247,9 @@ export default function App() {
         price: Number(form.price),
       };
 
-      if (editing) {
+      const wasEditing = editing !== null;
+
+      if (wasEditing) {
         await request(`/menu/${editing}`, {
           method: "PUT",
           body: JSON.stringify(payload),
@@ -204,7 +267,11 @@ export default function App() {
 
       await loadData();
 
-      notify(editing ? "Food item updated" : "New food item added");
+      notify(
+        wasEditing
+          ? "Food item updated"
+          : "New food item added"
+      );
     } catch (error) {
       notify(error.message);
     }
@@ -212,14 +279,18 @@ export default function App() {
 
   // DELETE FOOD
   async function deleteFood(id) {
-    if (!confirm("Delete this food item?")) return;
+    if (!window.confirm("Delete this food item?")) {
+      return;
+    }
 
     try {
       await request(`/menu/${id}`, {
         method: "DELETE",
       });
 
-      setCart((old) => old.filter((item) => item.id !== id));
+      setCart((old) =>
+        old.filter((item) => item.id !== id)
+      );
 
       await loadData();
 
@@ -246,6 +317,7 @@ export default function App() {
       });
 
       setOrders((old) => [order, ...old]);
+
       setCart([]);
       setCheckout(false);
 
@@ -266,12 +338,19 @@ export default function App() {
   // UPDATE ORDER STATUS
   async function updateStatus(id, status) {
     try {
-      const updated = await request(`/orders/${id}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ status }),
-      });
+      const updated = await request(
+        `/orders/${id}/status`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ status }),
+        }
+      );
 
-      setOrders((old) => old.map((item) => (item.id === id ? updated : item)));
+      setOrders((old) =>
+        old.map((item) =>
+          item.id === id ? updated : item
+        )
+      );
 
       notify("Order status updated");
     } catch (error) {
@@ -281,14 +360,18 @@ export default function App() {
 
   // DELETE ORDER
   async function deleteOrder(id) {
-    if (!confirm("Delete this order record?")) return;
+    if (!window.confirm("Delete this order record?")) {
+      return;
+    }
 
     try {
       await request(`/orders/${id}`, {
         method: "DELETE",
       });
 
-      setOrders((old) => old.filter((item) => item.id !== id));
+      setOrders((old) =>
+        old.filter((item) => item.id !== id)
+      );
 
       notify("Order record deleted");
     } catch (error) {
@@ -298,6 +381,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+
       {/* NAVIGATION */}
       <header className="topbar">
         <a
@@ -312,27 +396,45 @@ export default function App() {
 
           <span>
             crave
-            <span className="brand-accent">cart</span>
-            <small>GOOD FOOD, GOOD MOOD</small>
+            <span className="brand-accent">
+              cart
+            </span>
+
+            <small>
+              GOOD FOOD, GOOD MOOD
+            </small>
           </span>
         </a>
 
         <nav>
           <button
-            className={tab === "menu" ? "nav-link active" : "nav-link"}
+            className={
+              tab === "menu"
+                ? "nav-link active"
+                : "nav-link"
+            }
             onClick={() => setTab("menu")}
           >
-            <UtensilsCrossed size={17} /> Menu
+            <UtensilsCrossed size={17} />
+            Menu
           </button>
 
           <button
-            className={tab === "orders" ? "nav-link active" : "nav-link"}
+            className={
+              tab === "orders"
+                ? "nav-link active"
+                : "nav-link"
+            }
             onClick={() => setTab("orders")}
           >
-            <ClipboardList size={17} /> Orders
+            <ClipboardList size={17} />
+            Orders
           </button>
 
-          <button className="cart-button" onClick={() => setCheckout(true)}>
+          <button
+            className="cart-button"
+            onClick={() => setCheckout(true)}
+          >
             <ShoppingBag size={18} />
             Cart
             <b>{cartCount}</b>
@@ -341,12 +443,17 @@ export default function App() {
       </header>
 
       <main>
-        {/* FOOD MENU */}
+
         {tab === "menu" ? (
           <>
+
+            {/* HERO SECTION */}
             <section className="hero">
               <div className="hero-copy">
-                <span className="eyebrow">FRESHLY MADE • JUST FOR YOU</span>
+
+                <span className="eyebrow">
+                  FRESHLY MADE • JUST FOR YOU
+                </span>
 
                 <h1>
                   Your cravings.
@@ -355,8 +462,9 @@ export default function App() {
                 </h1>
 
                 <p>
-                  Delicious comfort food, made fresh and delivered with a little
-                  extra love.
+                  Delicious comfort food, made
+                  fresh and delivered with a
+                  little extra love.
                 </p>
 
                 <button
@@ -364,43 +472,72 @@ export default function App() {
                   onClick={() =>
                     document
                       .getElementById("food-menu")
-                      .scrollIntoView({ behavior: "smooth" })
+                      ?.scrollIntoView({
+                        behavior: "smooth",
+                      })
                   }
                 >
-                  Explore menu <span>→</span>
+                  Explore menu
+                  <span>→</span>
                 </button>
+
               </div>
 
               <div className="hero-art">
                 <div className="hero-circle"></div>
-                <span className="hero-food">🍕</span>
-                <span className="float-chip chip-one">Fresh & tasty ✨</span>
-                <span className="float-chip chip-two">Made with love ♡</span>
+
+                <span className="hero-food">
+                  🍕
+                </span>
+
+                <span className="float-chip chip-one">
+                  Fresh & tasty ✨
+                </span>
+
+                <span className="float-chip chip-two">
+                  Made with love ♡
+                </span>
               </div>
             </section>
 
-            <section id="food-menu" className="menu-section">
+            {/* FOOD MENU */}
+            <section
+              id="food-menu"
+              className="menu-section"
+            >
+
               <div className="section-heading">
                 <div>
-                  <span className="eyebrow">WHAT ARE YOU IN THE MOOD FOR?</span>
+                  <span className="eyebrow">
+                    WHAT ARE YOU IN THE MOOD FOR?
+                  </span>
 
-                  <h2>Explore our menu</h2>
+                  <h2>
+                    Explore our menu
+                  </h2>
                 </div>
 
-                <button className="outline-btn" onClick={openAdd}>
-                  <Plus size={17} /> Add food item
+                <button
+                  className="outline-btn"
+                  onClick={openAdd}
+                >
+                  <Plus size={17} />
+                  Add food item
                 </button>
               </div>
 
-              {/* SEARCH AND CATEGORY FILTER */}
+              {/* SEARCH AND FILTER */}
               <div className="toolbar">
+
                 <div className="search-box">
                   <Search size={18} />
 
                   <input
                     placeholder="Search your favourite food..."
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) =>
+                      setSearch(e.target.value)
+                    }
                   />
                 </div>
 
@@ -409,7 +546,11 @@ export default function App() {
                     <button
                       key={c}
                       onClick={() => setCategory(c)}
-                      className={category === c ? "filter active" : "filter"}
+                      className={
+                        category === c
+                          ? "filter active"
+                          : "filter"
+                      }
                     >
                       {c}
                     </button>
@@ -417,128 +558,234 @@ export default function App() {
                 </div>
               </div>
 
+              {/* MENU CONTENT */}
               {loading ? (
-                <p className="empty">Loading delicious food...</p>
+                <p className="empty">
+                  Loading delicious food...
+                </p>
+              ) : loadError ? (
+                <div className="empty-panel">
+                  <h3>
+                    Unable to load menu
+                  </h3>
+
+                  <p>{loadError}</p>
+
+                  <button
+                    className="primary-btn"
+                    onClick={loadData}
+                  >
+                    Try again
+                  </button>
+                </div>
               ) : visible.length === 0 ? (
-                <p className="empty">No food items found.</p>
+                <p className="empty">
+                  No food items found.
+                </p>
               ) : (
                 <div className="food-grid">
+
                   {visible.map((item) => (
-                    <article className="food-card" key={item.id}>
+                    <article
+                      className="food-card"
+                      key={item.id}
+                    >
+
                       {/* FOOD IMAGE */}
                       <div className="food-visual">
+
                         <img
-                          src={item.image || DEFAULT_IMAGE}
+                          src={getImageUrl(item.image)}
                           alt={item.name}
                           onError={handleImageError}
                         />
 
-                        <small>{item.category}</small>
+                        <small>
+                          {item.category}
+                        </small>
                       </div>
 
+                      {/* FOOD INFORMATION */}
                       <div className="food-info">
+
                         <div className="food-title">
-                          <h3>{item.name}</h3>
-                          <strong>{money(item.price)}</strong>
+                          <h3>
+                            {item.name}
+                          </h3>
+
+                          <strong>
+                            {money(item.price)}
+                          </strong>
                         </div>
 
-                        <p>{item.description}</p>
+                        <p>
+                          {item.description}
+                        </p>
 
                         <div className="card-actions">
+
                           <button
                             className="add-btn"
-                            onClick={() => addToCart(item)}
+                            onClick={() =>
+                              addToCart(item)
+                            }
                           >
-                            Add to cart <Plus size={15} />
+                            Add to cart
+                            <Plus size={15} />
                           </button>
 
                           <div className="icon-actions">
+
                             <button
                               title="Edit item"
-                              onClick={() => openEdit(item)}
+                              onClick={() =>
+                                openEdit(item)
+                              }
                             >
                               <Pencil size={16} />
                             </button>
 
                             <button
                               title="Delete item"
-                              onClick={() => deleteFood(item.id)}
+                              onClick={() =>
+                                deleteFood(item.id)
+                              }
                             >
                               <Trash2 size={16} />
                             </button>
+
                           </div>
                         </div>
                       </div>
                     </article>
                   ))}
+
                 </div>
               )}
             </section>
           </>
         ) : (
+
           /* ORDER MANAGEMENT */
           <section className="orders-section">
-            <span className="eyebrow">YOUR CRAVE CART ACTIVITY</span>
 
-            <h2>Order management</h2>
+            <span className="eyebrow">
+              YOUR CRAVE CART ACTIVITY
+            </span>
+
+            <h2>
+              Order management
+            </h2>
 
             <p className="subtext">
-              Review orders and update their delivery status.
+              Review orders and update their
+              delivery status.
             </p>
 
             {orders.length === 0 ? (
               <div className="empty-panel">
-                <span>🧾</span>
-                <h3>No orders yet</h3>
-                <p>Your placed orders will appear here.</p>
 
-                <button className="primary-btn" onClick={() => setTab("menu")}>
+                <span>🧾</span>
+
+                <h3>No orders yet</h3>
+
+                <p>
+                  Your placed orders will
+                  appear here.
+                </p>
+
+                <button
+                  className="primary-btn"
+                  onClick={() =>
+                    setTab("menu")
+                  }
+                >
                   Browse menu
                 </button>
+
               </div>
             ) : (
               <div className="order-list">
+
                 {orders.map((order) => (
-                  <article className="order-card" key={order.id}>
+                  <article
+                    className="order-card"
+                    key={order.id}
+                  >
+
                     <div className="order-top">
                       <div>
+
                         <span className="order-id">
-                          ORDER #{order.id.slice(0, 8).toUpperCase()}
+                          ORDER #
+                          {String(order.id)
+                            .slice(0, 8)
+                            .toUpperCase()}
                         </span>
 
-                        <h3>{order.customerName}</h3>
+                        <h3>
+                          {order.customerName}
+                        </h3>
 
-                        <p>{new Date(order.createdAt).toLocaleString()}</p>
+                        <p>
+                          {new Date(
+                            order.createdAt
+                          ).toLocaleString()}
+                        </p>
+
                       </div>
 
-                      <strong>{money(order.total)}</strong>
+                      <strong>
+                        {money(order.total)}
+                      </strong>
                     </div>
 
                     <p className="order-address">
-                      📍 {order.address} · {order.phone}
+                      📍 {order.address} ·{" "}
+                      {order.phone}
                     </p>
 
                     <div className="order-items">
-                      {order.items.map((item, index) => (
-                        <span className="order-item-line" key={index}>
-                          <img
-                            src={item.image || DEFAULT_IMAGE}
-                            alt={item.name}
-                            className="order-food-image"
-                            onError={handleImageError}
-                          />
-                          {item.name} × {item.quantity}
-                        </span>
-                      ))}
+
+                      {(order.items || []).map(
+                        (item, index) => (
+                          <span
+                            className="order-item-line"
+                            key={index}
+                          >
+
+                            <img
+                              src={getImageUrl(
+                                item.image
+                              )}
+                              alt={item.name}
+                              className="order-food-image"
+                              onError={
+                                handleImageError
+                              }
+                            />
+
+                            {item.name} ×{" "}
+                            {item.quantity}
+
+                          </span>
+                        )
+                      )}
+
                     </div>
 
                     <div className="order-bottom">
+
                       <label>
                         Status
+
                         <select
                           value={order.status}
                           onChange={(e) =>
-                            updateStatus(order.id, e.target.value)
+                            updateStatus(
+                              order.id,
+                              e.target.value
+                            )
                           }
                         >
                           {[
@@ -548,86 +795,132 @@ export default function App() {
                             "Delivered",
                             "Cancelled",
                           ].map((status) => (
-                            <option key={status}>{status}</option>
+                            <option key={status}>
+                              {status}
+                            </option>
                           ))}
                         </select>
                       </label>
 
                       <button
                         className="delete-order"
-                        onClick={() => deleteOrder(order.id)}
+                        onClick={() =>
+                          deleteOrder(order.id)
+                        }
                       >
                         <Trash2 size={15} />
                         Delete record
                       </button>
+
                     </div>
                   </article>
                 ))}
+
               </div>
             )}
           </section>
         )}
+
       </main>
 
       {/* FOOTER */}
       <footer>
+
         <div className="footer-brand">
           crave<span>cart</span>
         </div>
 
-        <p>Made for food lovers. © {new Date().getFullYear()} CraveCart</p>
+        <p>
+          Made for food lovers. ©{" "}
+          {new Date().getFullYear()} CraveCart
+        </p>
 
-        <span>Fresh bites. Happy vibes.</span>
+        <span>
+          Fresh bites. Happy vibes.
+        </span>
+
       </footer>
 
       {/* NOTIFICATION */}
-      {message && <div className="toast">{message}</div>}
+      {message && (
+        <div className="toast">
+          {message}
+        </div>
+      )}
 
-      {/* ADD AND EDIT FOOD FORM */}
+      {/* ADD / EDIT FOOD MODAL */}
       {showForm && (
         <div
           className="modal-backdrop"
-          onMouseDown={(e) =>
-            e.target === e.currentTarget && setShowForm(false)
-          }
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowForm(false);
+            }
+          }}
         >
-          <form className="modal" onSubmit={saveFood}>
-            <div className="modal-head">
-              <div>
-                <span className="eyebrow">MENU MANAGEMENT</span>
 
-                <h2>{editing ? "Edit food item" : "Add a food item"}</h2>
+          <form
+            className="modal"
+            onSubmit={saveFood}
+          >
+
+            <div className="modal-head">
+
+              <div>
+                <span className="eyebrow">
+                  MENU MANAGEMENT
+                </span>
+
+                <h2>
+                  {editing !== null
+                    ? "Edit food item"
+                    : "Add a food item"}
+                </h2>
               </div>
 
               <button
                 type="button"
                 className="close-btn"
-                onClick={() => setShowForm(false)}
+                onClick={() =>
+                  setShowForm(false)
+                }
               >
                 <X />
               </button>
+
             </div>
 
             <label>
               Food name
+
               <input
                 required
                 minLength="2"
                 maxLength="50"
                 value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    name: e.target.value,
+                  })
+                }
                 placeholder="e.g. Paneer Tikka Wrap"
               />
             </label>
 
             <div className="form-row">
+
               <label>
                 Category
+
                 <input
                   required
                   value={form.category}
                   onChange={(e) =>
-                    setForm({ ...form, category: e.target.value })
+                    setForm({
+                      ...form,
+                      category: e.target.value,
+                    })
                   }
                   placeholder="e.g. Wraps"
                 />
@@ -635,27 +928,38 @@ export default function App() {
 
               <label>
                 Price (₹)
+
                 <input
                   required
                   type="number"
                   min="1"
                   max="10000"
                   value={form.price}
-                  onChange={(e) => setForm({ ...form, price: e.target.value })}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      price: e.target.value,
+                    })
+                  }
                   placeholder="159"
                 />
               </label>
+
             </div>
 
             <label>
               Description
+
               <textarea
                 required
                 minLength="5"
                 maxLength="150"
                 value={form.description}
                 onChange={(e) =>
-                  setForm({ ...form, description: e.target.value })
+                  setForm({
+                    ...form,
+                    description: e.target.value,
+                  })
                 }
                 placeholder="Describe this delicious dish..."
               />
@@ -663,55 +967,93 @@ export default function App() {
 
             <label>
               Food image path
+
               <input
                 required
                 value={form.image}
-                onChange={(e) => setForm({ ...form, image: e.target.value })}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    image: e.target.value,
+                  })
+                }
                 placeholder="/images/paneer-wrap.jpg"
               />
+
               <small className="field-hint">
-                Add the image inside frontend/public/images.
+                Add the image inside
+                frontend/public/images.
               </small>
             </label>
 
-            <button className="primary-btn full-btn">
-              {editing ? "Save changes" : "Add to menu"}
+            <button
+              type="submit"
+              className="primary-btn full-btn"
+            >
+              {editing !== null
+                ? "Save changes"
+                : "Add to menu"}
+
               <span>→</span>
             </button>
+
           </form>
         </div>
       )}
 
-      {/* SHOPPING CART AND CHECKOUT */}
+      {/* SHOPPING CART */}
       {checkout && (
         <div
           className="drawer-backdrop"
-          onMouseDown={(e) =>
-            e.target === e.currentTarget && setCheckout(false)
-          }
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setCheckout(false);
+            }
+          }}
         >
+
           <aside className="cart-drawer">
+
             <div className="drawer-head">
+
               <div>
-                <span className="eyebrow">READY WHEN YOU ARE</span>
+                <span className="eyebrow">
+                  READY WHEN YOU ARE
+                </span>
 
                 <h2>
-                  Your cart <span>({cartCount})</span>
+                  Your cart{" "}
+                  <span>
+                    ({cartCount})
+                  </span>
                 </h2>
               </div>
 
-              <button className="close-btn" onClick={() => setCheckout(false)}>
+              <button
+                type="button"
+                className="close-btn"
+                onClick={() =>
+                  setCheckout(false)
+                }
+              >
                 <X />
               </button>
+
             </div>
 
             {cart.length === 0 ? (
               <div className="empty-panel">
+
                 <span>🛍️</span>
 
-                <h3>Your cart is empty</h3>
+                <h3>
+                  Your cart is empty
+                </h3>
 
-                <p>Add something tasty from the menu.</p>
+                <p>
+                  Add something tasty
+                  from the menu.
+                </p>
 
                 <button
                   className="primary-btn"
@@ -722,70 +1064,133 @@ export default function App() {
                 >
                   Explore menu
                 </button>
+
               </div>
             ) : (
               <>
+
                 {/* CART ITEMS */}
                 <div className="cart-items">
+
                   {cart.map((item) => (
-                    <div className="cart-item" key={item.id}>
+                    <div
+                      className="cart-item"
+                      key={item.id}
+                    >
+
                       <img
                         className="cart-emoji"
-                        src={item.image || DEFAULT_IMAGE}
+                        src={getImageUrl(
+                          item.image
+                        )}
                         alt={item.name}
-                        onError={handleImageError}
+                        onError={
+                          handleImageError
+                        }
                       />
 
                       <div className="cart-item-info">
-                        <b>{item.name}</b>
 
-                        <small>{money(item.price)} each</small>
+                        <b>
+                          {item.name}
+                        </b>
+
+                        <small>
+                          {money(item.price)}
+                          {" "}each
+                        </small>
 
                         <div className="qty">
-                          <button onClick={() => changeQty(item.id, -1)}>
+
+                          <button
+                            onClick={() =>
+                              changeQty(
+                                item.id,
+                                -1
+                              )
+                            }
+                          >
                             <Minus size={13} />
                           </button>
 
-                          <b>{item.quantity}</b>
+                          <b>
+                            {item.quantity}
+                          </b>
 
-                          <button onClick={() => changeQty(item.id, 1)}>
+                          <button
+                            onClick={() =>
+                              changeQty(
+                                item.id,
+                                1
+                              )
+                            }
+                          >
                             <Plus size={13} />
                           </button>
+
                         </div>
                       </div>
 
-                      <strong>{money(item.price * item.quantity)}</strong>
+                      <strong>
+                        {money(
+                          item.price *
+                          item.quantity
+                        )}
+                      </strong>
+
                     </div>
                   ))}
+
                 </div>
 
+                {/* CART TOTAL */}
                 <div className="cart-total">
-                  <span>Subtotal</span>
-                  <strong>{money(total)}</strong>
+
+                  <span>
+                    Subtotal
+                  </span>
+
+                  <strong>
+                    {money(total)}
+                  </strong>
+
                 </div>
 
                 <button
                   className="primary-btn full-btn"
-                  onClick={() => setCheckout("form")}
+                  onClick={() =>
+                    setCheckout("form")
+                  }
                 >
-                  Continue to checkout <span>→</span>
+                  Continue to checkout
+                  <span>→</span>
                 </button>
 
-                {/* CUSTOMER DETAILS */}
+                {/* CHECKOUT FORM */}
                 {checkout === "form" && (
-                  <form className="checkout-form" onSubmit={placeOrder}>
-                    <h3>Delivery details</h3>
+                  <form
+                    className="checkout-form"
+                    onSubmit={placeOrder}
+                  >
+
+                    <h3>
+                      Delivery details
+                    </h3>
 
                     <label>
                       Full name
+
                       <input
                         required
                         minLength="2"
-                        value={customer.customerName}
+                        value={
+                          customer.customerName
+                        }
                         onChange={(e) =>
                           setCustomer({
                             ...customer,
-                            customerName: e.target.value,
+                            customerName:
+                              e.target.value,
                           })
                         }
                       />
@@ -793,6 +1198,7 @@ export default function App() {
 
                     <label>
                       10-digit mobile number
+
                       <input
                         required
                         type="tel"
@@ -802,7 +1208,8 @@ export default function App() {
                         onChange={(e) =>
                           setCustomer({
                             ...customer,
-                            phone: e.target.value,
+                            phone:
+                              e.target.value,
                           })
                         }
                       />
@@ -810,29 +1217,41 @@ export default function App() {
 
                     <label>
                       Delivery address
+
                       <textarea
                         required
                         minLength="8"
-                        value={customer.address}
+                        value={
+                          customer.address
+                        }
                         onChange={(e) =>
                           setCustomer({
                             ...customer,
-                            address: e.target.value,
+                            address:
+                              e.target.value,
                           })
                         }
                       />
                     </label>
 
-                    <button className="primary-btn full-btn">
-                      Place order · {money(total)}
+                    <button
+                      type="submit"
+                      className="primary-btn full-btn"
+                    >
+                      Place order ·{" "}
+                      {money(total)}
                     </button>
+
                   </form>
                 )}
+
               </>
             )}
+
           </aside>
         </div>
       )}
+
     </div>
   );
 }
